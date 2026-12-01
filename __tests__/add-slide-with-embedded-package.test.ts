@@ -15,7 +15,9 @@ const PACKAGE_REL =
  * writes it: a p:oleObj related to the workbook by a `package`
  * relationship. The relationship is listed before the slide layout.
  */
-const slideWithEmbeddedWorkbook = async (): Promise<Buffer> => {
+const slideWithEmbeddedWorkbook = async (
+  packageRelFirst = true,
+): Promise<Buffer> => {
   const zip = await JSZip.loadAsync(
     fs.readFileSync(`${templateDir}/threeSlidePres.pptx`),
   );
@@ -31,12 +33,13 @@ const slideWithEmbeddedWorkbook = async (): Promise<Buffer> => {
   );
 
   const rels = 'ppt/slides/_rels/slide1.xml.rels';
+  const packageRel = `<Relationship Id="rId90" Type="${PACKAGE_REL}" Target="../embeddings/Microsoft_Excel_Worksheet.xlsx"/>`;
+  const relsXml = await zip.file(rels).async('string');
   zip.file(
     rels,
-    (await zip.file(rels).async('string')).replace(
-      '<Relationship ',
-      `<Relationship Id="rId90" Type="${PACKAGE_REL}" Target="../embeddings/Microsoft_Excel_Worksheet.xlsx"/><Relationship `,
-    ),
+    packageRelFirst
+      ? relsXml.replace('<Relationship ', `${packageRel}<Relationship `)
+      : relsXml.replace('</Relationships>', `${packageRel}</Relationships>`),
   );
 
   const slide = 'ppt/slides/slide1.xml';
@@ -82,39 +85,99 @@ test('a package relationship only matches an embeddings prefix', () => {
   }
 });
 
-test('append a slide with an embedded Excel object', async () => {
-  const automizer = new Automizer({
-    templateDir,
-    outputDir,
-    // copies the workbook, which is not handled by any shape type
-    showIntegrityInfo: true,
-  });
+/**
+ * What the output says about the workbook embedded on a slide: its
+ * relationship, the part it points at and the content type of that part.
+ */
+const embeddedWorkbook = async (output: string, slideNumber: number) => {
+  const rels = (
+    await expectXml(output, `ppt/slides/_rels/slide${slideNumber}.xml.rels`)
+  ).elements('Relationship');
+  const packageRels = rels.filter(
+    (rel) => rel.getAttribute('Type') === PACKAGE_REL,
+  );
+  const target = packageRels[0]?.getAttribute('Target');
+  const partName = target?.replace('..', '/ppt');
 
-  const result = await automizer
+  const zip = await JSZip.loadAsync(fs.readFileSync(`${outputDir}/${output}`));
+  const part = partName && zip.file(partName.substring(1));
+
+  return {
+    packageRels: packageRels.length,
+    layoutRels: rels.filter((rel) =>
+      rel.getAttribute('Type').endsWith('/slideLayout'),
+    ).length,
+    rId: packageRels[0]?.getAttribute('Id'),
+    target,
+    content: part ? await part.async('string') : undefined,
+    contentTypes: (await expectXml(output, '[Content_Types].xml'))
+      .elements('Override')
+      .filter((override) => override.getAttribute('PartName') === partName)
+      .map((override) => override.getAttribute('ContentType')),
+    embeddings: Object.keys(zip.files).filter((name) =>
+      /^ppt\/embeddings\/[^/]+$/.test(name),
+    ),
+  };
+};
+
+const SHEET =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+// Default options on purpose: `showIntegrityInfo` copies missing related
+// content as a side effect, which would hide a workbook that is not copied.
+test.each([
+  ['package relationship listed first', true, {}],
+  ['package relationship listed last', false, {}],
+  ['cleanup', true, { cleanup: true, removeExistingSlides: true }],
+])(
+  'append a slide with an embedded Excel object (%s)',
+  async (name, packageRelFirst, params) => {
+    const output = `add-slide-with-embedded-package-${name.replace(/ /g, '-')}.test.pptx`;
+    const automizer = new Automizer({ templateDir, outputDir, ...params });
+
+    const result = await automizer
+      .loadRoot(`RootTemplate.pptx`)
+      .load(await slideWithEmbeddedWorkbook(packageRelFirst), 'workbook')
+      .addSlide('workbook', 1)
+      .write(output);
+
+    expect(result.charts).toBe(0);
+
+    // The workbook is copied along with the slide: one package relation
+    // that points at an existing part of the right type - and one layout.
+    const workbook = await embeddedWorkbook(output, 2);
+    expect(workbook.packageRels).toBe(1);
+    expect(workbook.layoutRels).toBe(1);
+    expect(workbook.target).toBe('../embeddings/oleObject1.xlsx');
+    expect(workbook.content).toBe('workbook');
+    expect(workbook.contentTypes).toEqual([SHEET]);
+    expect(workbook.embeddings).toEqual(['ppt/embeddings/oleObject1.xlsx']);
+
+    // The frame on the slide refers to the relation of the copied workbook
+    (await expectXml(output, 'ppt/slides/slide2.xml')).toHaveAttribute(
+      'p:oleObj',
+      'r:id',
+      workbook.rId,
+    );
+  },
+);
+
+test('embedded Excel objects of two slides are copied as two parts', async () => {
+  const output = `add-slide-with-embedded-package-twice.test.pptx`;
+  const automizer = new Automizer({ templateDir, outputDir });
+
+  await automizer
     .loadRoot(`RootTemplate.pptx`)
     .load(await slideWithEmbeddedWorkbook(), 'workbook')
     .addSlide('workbook', 1)
-    .write(`add-slide-with-embedded-package.test.pptx`);
+    .addSlide('workbook', 1)
+    .write(output);
 
-  expect(result.slides).toBe(2);
-  expect(result.charts).toBe(0);
-
-  const rels = await expectXml(
-    `add-slide-with-embedded-package.test.pptx`,
-    'ppt/slides/_rels/slide2.xml.rels',
+  expect((await embeddedWorkbook(output, 2)).target).toBe(
+    '../embeddings/oleObject1.xlsx',
   );
-  const targets = rels
-    .elements('Relationship')
-    .map(
-      (rel) =>
-        `${rel.getAttribute('Type').split('/').pop()} ${rel.getAttribute('Target')}`,
-    );
-
-  // The package relation still points at a workbook, not at a layout
-  expect(targets).toContainEqual(
-    expect.stringMatching(/^package \.\.\/embeddings\/.+\.xlsx$/),
-  );
-  expect(
-    targets.filter((target) => target.startsWith('slideLayout ')),
-  ).toHaveLength(1);
+  const second = await embeddedWorkbook(output, 3);
+  expect(second.target).toBe('../embeddings/oleObject2.xlsx');
+  expect(second.content).toBe('workbook');
+  expect(second.contentTypes).toEqual([SHEET]);
 });

@@ -12,8 +12,22 @@ import { IShapeAction } from '../interfaces/ishape-action';
 import { RootPresTemplate } from '../interfaces/root-pres-template';
 import path from 'path';
 
+const REL_TYPE_OLE_OBJECT =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject';
+/**
+ * An Office document embedded on a slide (Insert > Object: Excel sheet,
+ * Word document, …) is related as a `package`, not as an `oleObject`.
+ */
+const REL_TYPE_PACKAGE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/package';
+
 export class OLEObject extends Shape implements IShapeAction {
   private readonly oleObjectPath: string;
+  /**
+   * Type of the source relationship (`oleObject` or `package`); a
+   * relationship created for the copied object keeps it.
+   */
+  private sourceRelType: string = REL_TYPE_OLE_OBJECT;
 
   constructor(
     shape: ImportedElement,
@@ -32,11 +46,7 @@ export class OLEObject extends Shape implements IShapeAction {
   private getFileExtension(file?: string): string {
     if (!file) return '.bin';
     const ext = path.extname(file).toLowerCase();
-    return ['.bin', '.xls', '.xlsx', '.doc', '.docx', '.ppt', '.pptx'].includes(
-      ext,
-    )
-      ? ext
-      : '.bin';
+    return Object.keys(OLEObject.contentTypes).includes(ext) ? ext : '.bin';
   }
 
   /**
@@ -92,6 +102,7 @@ export class OLEObject extends Shape implements IShapeAction {
     }
 
     const sourceFilePath = PptPaths.embedding(oleObject.file.split('/').pop());
+    this.sourceRelType = oleObject.type || REL_TYPE_OLE_OBJECT;
 
     this.createdRid = await XmlRelationshipHelper.getNextRelId(
       this.targetArchive,
@@ -182,10 +193,7 @@ export class OLEObject extends Shape implements IShapeAction {
     if (!relationshipUpdated) {
       const newRel = relXml.createElement('Relationship');
       newRel.setAttribute('Id', this.createdRid);
-      newRel.setAttribute(
-        'Type',
-        'http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject',
-      );
+      newRel.setAttribute('Type', this.sourceRelType);
       newRel.setAttribute('Target', XmlHelper.sanitizeAttr(newTarget));
       relXml.documentElement.appendChild(newRel);
     }
@@ -228,22 +236,31 @@ export class OLEObject extends Shape implements IShapeAction {
     );
   }
 
+  /**
+   * Content types of the embeddings that keep their file extension; any
+   * other embedding is copied as `.bin`.
+   */
+  private static readonly contentTypes: { [key: string]: string } = {
+    '.bin': 'application/vnd.openxmlformats-officedocument.oleObject',
+    '.xls': 'application/vnd.ms-excel',
+    '.xlsx':
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.xlsm': 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    '.xlsb': 'application/vnd.ms-excel.sheet.binary.macroEnabled.12',
+    '.doc': 'application/msword',
+    '.docx':
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.docm': 'application/vnd.ms-word.document.macroEnabled.12',
+    '.ppt': 'application/vnd.ms-powerpoint',
+    '.pptx':
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.pptm': 'application/vnd.ms-powerpoint.presentation.macroEnabled.12',
+  };
+
   private getContentType(fileExtension: string): string {
-    const contentTypes: { [key: string]: string } = {
-      '.bin': 'application/vnd.openxmlformats-officedocument.oleObject',
-      '.xls': 'application/vnd.ms-excel',
-      '.xlsx':
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      '.doc': 'application/msword',
-      '.docx':
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      '.ppt': 'application/vnd.ms-powerpoint',
-      '.pptx':
-        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    };
     return (
-      contentTypes[fileExtension.toLowerCase()] ||
-      'application/vnd.openxmlformats-officedocument.oleObject'
+      OLEObject.contentTypes[fileExtension.toLowerCase()] ||
+      OLEObject.contentTypes['.bin']
     );
   }
 
@@ -301,13 +318,15 @@ export class OLEObject extends Shape implements IShapeAction {
     );
   }
 
+  /**
+   * All objects embedded on a slide: OLE objects and embedded Office
+   * documents (`package` relationships). Without the latter, a copied slide
+   * would keep a relationship to a workbook nobody copied.
+   */
   static async getAllOnSlide(
     archive: IArchive,
     relsPath: string,
   ): Promise<Target[]> {
-    const oleObjectType =
-      'http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject';
-
     return XmlRelationshipHelper.getRelationshipItems(
       archive,
       relsPath,
@@ -317,7 +336,7 @@ export class OLEObject extends Shape implements IShapeAction {
         // A linked object (TargetMode="External") has no embedded file
         // to copy; its relationship is copied with the slide as it is.
         if (
-          type === oleObjectType &&
+          (type === REL_TYPE_OLE_OBJECT || type === REL_TYPE_PACKAGE) &&
           element.getAttribute('TargetMode') !== 'External'
         ) {
           rels.push({

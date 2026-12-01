@@ -193,6 +193,14 @@ semver, with the pre-1.0 convention that **breaking changes bump the minor**.
   ppt/charts/chart0.xml`), a SmartArt diagram, or the slide layout, whose
   relationship target was then rewritten. A `package` relationship now
   matches an `../embeddings/` prefix only.
+- The embedded workbook itself is copied along with the slide.
+  `OLEObject.getAllOnSlide()` only returned `oleObject` relationships, so
+  an Office document related as a `package` (Excel sheet, Word document,
+  …) was left behind and the copied slide referred to a part that is not
+  in the output. It is now copied to `ppt/embeddings/oleObject<n>.<ext>`
+  like other embedded objects, keeps the `package` relationship type and
+  gets its content type; `.xlsm`, `.xlsb`, `.docm` and `.pptm` keep their
+  extension as well.
 
 ## [0.9.4] — 2026-09-28
 

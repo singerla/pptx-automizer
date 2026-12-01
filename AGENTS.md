@@ -109,6 +109,16 @@ Consequences for agents:
   this area on a re-loaded automizer output (output of run 1 as root of
   run 2), not only on PowerPoint-made templates, and assert that the parts
   of the root stay byte-identical.
+- **A copied slide must not keep a relationship to a part nobody copied.**
+  `addSlide()` copies the slide's rels file as it is; every relationship in
+  it that points into the source archive needs a shape class whose
+  `getAllOnSlide()` finds it and copies the target (see
+  `RelatedContentCopier`). Teaching a lookup to *skip* a relationship is
+  only half a fix unless something else copies its target — or the target
+  is external. Test with **default options**: `showIntegrityInfo: true`
+  copies missing related content as a side effect and hides the gap, while
+  the tier-1 invariants report it as a relationship that "resolves to
+  missing part".
 - **Relationship IDs**: newly created rels get an `rId<max+1>-created` suffix
   (`xml-helper.ts:getNextRelId`). Don't "fix" this casually; cleanup logic depends on it.
 - **No module-level state** (ROADMAP Phase 3): the `ContentTracker` instance is
