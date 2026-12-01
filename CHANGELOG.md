@@ -147,6 +147,13 @@ semver, with the pre-1.0 convention that **breaking changes bump the minor**.
   do not have it, and copying them failed with `Could not find file
   ppt/diagrams/drawing<n>.xml`. The drawing is now copied — along with
   its relationship and content type — only if the source has one.
+- A slide with a picture or an OLE object that is linked to a file
+  outside of the presentation (relationship with `TargetMode="External"`,
+  e.g. `file:///C:/logo.png`) can be copied. `Image.getAllOnSlide()` and
+  `OLEObject.getAllOnSlide()` returned linked targets as well, and copying
+  them failed with `Could not find file ppt/media/file:///…`. Linked
+  targets are skipped now; their relationships are copied with the slide
+  unchanged.
 
 ## [0.9.4] — 2026-09-28
 
