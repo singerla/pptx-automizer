@@ -185,6 +185,14 @@ semver, with the pre-1.0 convention that **breaking changes bump the minor**.
   calls failed with `Cannot read properties of undefined (reading
   'file')`. Pictures are now resolved by their relationship type, like
   `Image.getAllOnSlide()` already did.
+- A slide with an embedded Excel workbook (Insert > Object) can be
+  copied. The workbook is related by a `package` relationship, and
+  `XmlRelationshipHelper.targetMatchesRelationship()` let every `package`
+  relationship match any prefix — meant for the workbook of a chart, it
+  made the slide's workbook pass for a chart (`Could not find file
+  ppt/charts/chart0.xml`), a SmartArt diagram, or the slide layout, whose
+  relationship target was then rewritten. A `package` relationship now
+  matches an `../embeddings/` prefix only.
 
 ## [0.9.4] — 2026-09-28
 
