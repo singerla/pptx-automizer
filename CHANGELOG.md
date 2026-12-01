@@ -141,6 +141,12 @@ semver, with the pre-1.0 convention that **breaking changes bump the minor**.
   only at the start of the document`) unless `archiveType.decodeText`
   was set, which only exists for the `jszip` mode (#164).
   `Archive.parseXml()` now drops a leading BOM.
+- A SmartArt diagram without a drawing part can be copied. The drawing
+  part (`ppt/diagrams/drawing<n>.xml`) is a cached rendering written by
+  PowerPoint 2010 and later; diagrams from older versions or other tools
+  do not have it, and copying them failed with `Could not find file
+  ppt/diagrams/drawing<n>.xml`. The drawing is now copied — along with
+  its relationship and content type — only if the source has one.
 
 ## [0.9.4] — 2026-09-28
 
