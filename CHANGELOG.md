@@ -168,6 +168,15 @@ semver, with the pre-1.0 convention that **breaking changes bump the minor**.
   id (`oleObjectrId3-created.bin`), so the objects of two slides could
   collapse into one file; they are now named `oleObject<n>` from the
   `oleObjects` counter.
+- The same holds for slides, notes slides, slide masters, slide layouts
+  and themes: their numbering continues above the highest number in use,
+  too. In a root template written with `removeExistingSlides` (its slides
+  start above 1) or with `removeMaster()` (gaps in masters and layouts),
+  the first slide, master or layout that was added replaced an existing
+  part. The slide list then referred to one slide part twice and
+  `[Content_Types].xml` held duplicate entries, which the Open XML SDK
+  refuses to open. A number freed by `removeMaster()` is not handed out
+  again either. The counts reported by `write()` are unchanged.
 
 ## [0.9.4] — 2026-09-28
 

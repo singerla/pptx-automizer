@@ -14,10 +14,11 @@ const templateDir = `${__dirname}/pptx-templates`;
 const outputDir = `${__dirname}/pptx-output`;
 
 const PART_FOLDERS =
-  /^ppt\/(charts|media|diagrams|embeddings|drawings|theme)\/[^/]+$/;
+  /^ppt\/(charts|media|diagrams|embeddings|drawings|theme|slides)\/[^/]+$/;
 
 /**
- * Contents of the chart, media, diagram and embedded parts of a .pptx.
+ * Contents of the chart, media, diagram, embedded and slide parts of a
+ * .pptx.
  */
 const readParts = async (
   file: Buffer | string,

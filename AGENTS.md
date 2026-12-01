@@ -98,6 +98,17 @@ Consequences for agents:
   `PptPaths.slideRels(n)`, `PptPaths.chartPart('chart', n)`, …). Don't build
   `ppt/...` strings inline — add a helper to `PptPaths` if none fits.
   Slide/master/layout numbering is 1-based and file-name-driven.
+- **Part numbers come from `incrementCounter()`, never from a count.** The
+  numbering of a root template has gaps more often than not: every output
+  written with `removeExistingSlides` or `removeMaster()`, and automizer's
+  own `media<n>` names next to PowerPoint's `image<n>`. "Number of parts
+  + 1" can therefore be a name that is taken, and a part copied to it
+  replaces one another slide still uses. `CountHelper` continues above the
+  highest number in use for every counter; a new kind of numbered part needs
+  its name pattern in `CountHelper.getHighestPartNumber()`. Test changes in
+  this area on a re-loaded automizer output (output of run 1 as root of
+  run 2), not only on PowerPoint-made templates, and assert that the parts
+  of the root stay byte-identical.
 - **Relationship IDs**: newly created rels get an `rId<max+1>-created` suffix
   (`xml-helper.ts:getNextRelId`). Don't "fix" this casually; cleanup logic depends on it.
 - **No module-level state** (ROADMAP Phase 3): the `ContentTracker` instance is

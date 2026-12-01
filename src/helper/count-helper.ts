@@ -2,6 +2,7 @@ import IArchive from '../interfaces/iarchive';
 
 import { ICounter } from '../interfaces/icounter';
 import { RootPresTemplate } from '../interfaces/root-pres-template';
+import { PptPaths } from './ppt-paths';
 import { XmlHelper } from './xml-helper';
 
 export class CountHelper implements ICounter {
@@ -10,10 +11,12 @@ export class CountHelper implements ICounter {
   count: number;
 
   /**
-   * Distance between `count` and the number of the next part to create,
-   * see `getHighestPartNumber()`.
+   * Number of the part created last, or the highest number in use when the
+   * counter was set (see `getHighestPartNumber()`). Unlike `count`, it never
+   * goes down: `CountHelper.decrement()` lowers the count after parts have
+   * been removed, but a number below the highest one may still be taken.
    */
-  private numberOffset = 0;
+  private lastNumber = 0;
 
   constructor(name: string, template: RootPresTemplate) {
     this.name = name;
@@ -54,7 +57,8 @@ export class CountHelper implements ICounter {
    */
   _increment(): number {
     this.count++;
-    return this.count + this.numberOffset;
+    this.lastNumber++;
+    return this.lastNumber;
   }
 
   async set(): Promise<void> {
@@ -63,7 +67,7 @@ export class CountHelper implements ICounter {
     const highestNumber = await this.getHighestPartNumber(
       this.template.archive,
     );
-    this.numberOffset = Math.max(0, highestNumber - this.count);
+    this.lastNumber = Math.max(this.count, highestNumber);
   }
 
   get(): number {
@@ -102,33 +106,56 @@ export class CountHelper implements ICounter {
    * a part is not counted at all (`media<n>` files, theme overrides of
    * charts). A new part would then overwrite an existing part that is
    * still in use. Numbering continues above the highest number instead.
+   *
+   * This holds for every counter that names parts: slides written with
+   * `removeExistingSlides` start above 1, and `removeMaster()` leaves gaps
+   * in the numbering of masters and layouts.
    */
   private getHighestPartNumber(presentation: IArchive): Promise<number> {
     switch (this.name) {
+      case 'slides':
+        // A notesSlide is named after the slide it is copied with, see
+        // SlideNotesCopier.
+        return CountHelper.getHighestNumber(presentation, [
+          [PptPaths.slidesDir, /^slide(\d+)\.xml$/i],
+          [PptPaths.notesSlidesDir, /^notesSlide(\d+)\.xml$/i],
+        ]);
+      case 'masters':
+        return CountHelper.getHighestNumber(presentation, [
+          [PptPaths.slideMastersDir, /^slideMaster(\d+)\.xml$/i],
+        ]);
+      case 'layouts':
+        return CountHelper.getHighestNumber(presentation, [
+          [PptPaths.slideLayoutsDir, /^slideLayout(\d+)\.xml$/i],
+        ]);
+      case 'themes':
+        return CountHelper.getHighestNumber(presentation, [
+          [PptPaths.themeDir, /^theme(\d+)\.xml$/i],
+        ]);
       case 'charts':
         // One number names a chart and all parts copied along with it,
         // see Chart.copyFiles() and Chart.copyChartStyleFiles().
         return CountHelper.getHighestNumber(presentation, [
-          ['ppt/charts', /^(?:chart|chartEx|colors|style)(\d+)\.xml$/i],
-          ['ppt/drawings', /^drawing(\d+)\.xml$/i],
-          ['ppt/theme', /^themeOverride(\d+)\.xml$/i],
-          ['ppt/embeddings', /-created-(\d+)\.[^.]+$/i],
-          ['ppt/media', /-chart-(\d+)\.[^.]+$/i],
+          [PptPaths.chartsDir, /^(?:chart|chartEx|colors|style)(\d+)\.xml$/i],
+          [PptPaths.drawingsDir, /^drawing(\d+)\.xml$/i],
+          [PptPaths.themeDir, /^themeOverride(\d+)\.xml$/i],
+          [PptPaths.embeddingsDir, /-created-(\d+)\.[^.]+$/i],
+          [PptPaths.mediaDir, /-chart-(\d+)\.[^.]+$/i],
         ]);
       case 'images':
         return CountHelper.getHighestNumber(presentation, [
-          ['ppt/media', /^(?:image|media)(\d+)\.[^.]+$/i],
+          [PptPaths.mediaDir, /^(?:image|media)(\d+)\.[^.]+$/i],
         ]);
       case 'diagrams':
         return CountHelper.getHighestNumber(presentation, [
           [
-            'ppt/diagrams',
+            PptPaths.diagramsDir,
             /^(?:data|colors|layout|quickStyle|drawing)(\d+)\.xml$/i,
           ],
         ]);
       case 'oleObjects':
         return CountHelper.getHighestNumber(presentation, [
-          ['ppt/embeddings', /^oleObject(\d+)\.[^.]+$/i],
+          [PptPaths.embeddingsDir, /^oleObject(\d+)\.[^.]+$/i],
         ]);
     }
 

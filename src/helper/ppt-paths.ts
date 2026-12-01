@@ -20,6 +20,14 @@ export class PptPaths {
   static readonly contentTypes = '[Content_Types].xml';
   static readonly mediaDir = 'ppt/media';
   static readonly drawingsDir = 'ppt/drawings';
+  static readonly slidesDir = 'ppt/slides';
+  static readonly notesSlidesDir = 'ppt/notesSlides';
+  static readonly slideMastersDir = 'ppt/slideMasters';
+  static readonly slideLayoutsDir = 'ppt/slideLayouts';
+  static readonly themeDir = 'ppt/theme';
+  static readonly chartsDir = 'ppt/charts';
+  static readonly diagramsDir = 'ppt/diagrams';
+  static readonly embeddingsDir = 'ppt/embeddings';
 
   /**
    * Generic numbered part: `ppt/<prefix>s/<prefix><n>.xml`.
