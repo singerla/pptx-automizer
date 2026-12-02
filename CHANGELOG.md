@@ -212,6 +212,28 @@ semver, with the pre-1.0 convention that **breaking changes bump the minor**.
   picture that is a link. Both were imported by a shape class that only
   handled one of the two relationships, so the added element referred to a
   relationship id that does not exist on the target slide.
+- `assertRelatedContents` works again (#232). Since 0.3.2 the option was
+  not read: `Slide` and `Master` passed `showIntegrityInfo` for both
+  arguments of the integrity check, so `assertRelatedContents: true` alone
+  did nothing, and `showIntegrityInfo: true`, documented as logging only,
+  logged nothing and copied missing related content instead.
+  `assertRelatedContents: true` now copies related parts that were left
+  behind in the source template, and `showIntegrityInfo: true` logs a
+  warning for each of them. For compatibility, `showIntegrityInfo: true`
+  alone still copies as well; set `assertRelatedContents: false` to only
+  log. The implied copy will be removed in a future minor version.
+- Copying missing related content no longer fails on, or damages, slides
+  that are complete. With the copy switched on, a slide with an internal
+  link to another slide or with an image from `loadMedia()` /
+  `loadMediaBuffer()` rejected `write()` with `Could not find file …`,
+  because the target is written later in the run; and the leftover
+  relationship of a modified chart was "fixed" with a second copy of the
+  chart part without its relationships, which PowerPoint offers to repair.
+  Such targets are left alone now. A copied part is registered with the
+  content type it has in the source template (it was `image/<extension>`
+  for any extension unknown to the library) and is named
+  `<name>-<random>.<ext>` instead of `<name>.<ext>-<random>.<ext>`. A part
+  with related parts of its own is reported and not copied.
 
 ## [0.9.4] — 2026-09-28
 

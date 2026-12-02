@@ -447,15 +447,39 @@ export default class HasShapes {
     await this.elementImporter.importSelected();
   }
 
-  async checkIntegrity(info: boolean, assert: boolean): Promise<void> {
-    if (info || assert) {
-      const masterRels = (await new XmlRelationshipHelper().initialize(
-        this.targetArchive,
-        `${this.targetType}${this.targetNumber}.xml.rels`,
-        `ppt/${this.targetType}s/_rels`,
-      )) as XmlRelationshipHelper;
-      await masterRels.assertRelatedContent(this.sourceArchive, info, assert);
+  /**
+   * Reports (`showIntegrityInfo`) and copies (`assertRelatedContents`)
+   * related content of the written part that no shape class has copied;
+   * see `XmlRelationshipHelper.assertRelatedContent`. A layout passes
+   * `alwaysAssert`.
+   * @internal
+   */
+  async checkIntegrity(alwaysAssert = false): Promise<void> {
+    const params = this.targetTemplate.automizer.params;
+    const info = !!params.showIntegrityInfo;
+    // `showIntegrityInfo` alone has copied missing content as well since
+    // 0.3.2 (`assertRelatedContents` was not read). It still does, unless
+    // `assertRelatedContents` is set to false.
+    const assert =
+      alwaysAssert ||
+      !!(params.assertRelatedContents ?? params.showIntegrityInfo);
+
+    if (!info && !assert) {
+      return;
     }
+
+    const rels = (await new XmlRelationshipHelper().initialize(
+      this.targetArchive,
+      `${this.targetType}${this.targetNumber}.xml.rels`,
+      `ppt/${this.targetType}s/_rels`,
+    )) as XmlRelationshipHelper;
+
+    await rels.assertRelatedContent(
+      this.sourceArchive,
+      info,
+      assert,
+      this.targetTemplate.mediaFiles.map((file) => PptPaths.loadedMedia(file)),
+    );
   }
 
   /**

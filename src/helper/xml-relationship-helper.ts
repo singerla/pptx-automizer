@@ -12,9 +12,51 @@ import { XmlHelper } from './xml-helper';
 import { last } from './general-helper';
 import { ElementSubtype } from '../enums/element-type';
 import { FileHelper } from './file-helper';
+import { PptPaths } from './ppt-paths';
+import { log } from './logger';
 import { randomBytes } from 'crypto';
 import { TargetByRelIdMap } from '../constants/constants';
 import { ElementNotFoundError } from '../errors';
+
+/**
+ * Relationships to the parts an import writes itself. They are never
+ * "missing related content": a slide an internal link points to may not be
+ * written yet when its referrer is checked.
+ */
+const STRUCTURAL_RELATIONSHIPS = [
+  'slide',
+  'slideLayout',
+  'slideMaster',
+  'notesSlide',
+  'notesMaster',
+  'theme',
+];
+
+/**
+ * Relationships an element refers to by id. The shape classes add a new
+ * relationship when they copy such a part and may leave the one of the
+ * source behind: if no element refers to its id, it is a leftover and not
+ * missing content.
+ */
+const ELEMENT_RELATIONSHIPS = [
+  'chart',
+  'chartEx',
+  'image',
+  'hyperlink',
+  'oleObject',
+  'package',
+  'diagramData',
+  'diagramLayout',
+  'diagramQuickStyle',
+  'diagramColors',
+  'diagramDrawing',
+  'audio',
+  'video',
+  'media',
+];
+
+const RELATIONSHIPS_NAMESPACE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /**
  * Relationship subtypes that are spelled differently in the target prefix
@@ -140,68 +182,204 @@ export class XmlRelationshipHelper {
   }
 
   /**
-   * This will copy all unhandled related contents into
-   * the target archive.
+   * Looks for relationships of this part whose target was left behind in
+   * the source archive, reports them (`check`) and copies them (`assert`).
    *
-   * Pptx messages on opening a corrupted file are most likely
-   * caused by broken relations and this is going to prevent
-   * files from being missed.
+   * A relationship to a part that is not in the output makes PowerPoint
+   * offer to repair the file. Every such part should be copied by a shape
+   * class; this is the safety net for the ones no shape class knows.
    *
-   * @param sourceArchive
-   * @param check
-   * @param assert
+   * Left alone are:
+   * - external targets and the structural parts written by the import
+   *   itself (slides, layouts, masters, notes, themes),
+   * - targets that are not in the source archive either, and files loaded
+   *   by `loadMedia()` (`pendingFiles`): an internal link to a slide and a
+   *   loaded image are written later in the run,
+   * - leftovers of a copied chart, image, … (`ELEMENT_RELATIONSHIPS`): the
+   *   part is in the output under its new name,
+   * - parts with relationships of their own (an ActiveX control): copying
+   *   the part alone would leave it broken. They are reported only.
    */
   async assertRelatedContent(
     sourceArchive: IArchive,
     check?: boolean,
     assert?: boolean,
-  ) {
+    pendingFiles: string[] = [],
+  ): Promise<void> {
+    const partDir = this.path.replace(/_rels\/$/, '');
+    const part = partDir + this.file.replace(/\.rels$/, '');
+    let referencedIds: Set<string>;
+
     for (const xmlTarget of this.xmlTargets) {
       const targetFile = xmlTarget.getAttribute('Target');
-      const targetMode = xmlTarget.getAttribute('TargetMode');
-      const targetPath = targetFile.replace('../', 'ppt/');
+      const type = last(xmlTarget.getAttribute('Type').split('/'));
 
       if (
-        targetMode !== 'External' &&
-        this.archive.fileExists(targetPath) === false
+        xmlTarget.getAttribute('TargetMode') === 'External' ||
+        STRUCTURAL_RELATIONSHIPS.includes(type)
       ) {
-        // ToDo: There are falsy errors on files that have already been
-        //       copied with another target name.
-        // if (check) {
-        //   if (typeof sourceArchive.filename === 'string') {
-        //     console.error(
-        //       'Related content from ' +
-        //         sourceArchive.filename +
-        //         ' not found: ' +
-        //         targetFile,
-        //     );
-        //   } else {
-        //     console.error('Related content not found: ' + targetFile);
-        //   }
-        // }
+        continue;
+      }
 
-        if (assert) {
-          const target = XmlRelationshipHelper.parseRelationTarget(xmlTarget);
-          const buf = randomBytes(5).toString('hex');
-          const targetSuffix = '-' + buf + '.' + target.filenameExt;
-          await FileHelper.zipCopy(
-            sourceArchive,
-            targetPath,
-            this.archive,
-            targetPath + targetSuffix,
-          );
-          xmlTarget.setAttribute(
-            'Target',
-            XmlHelper.sanitizeAttr(targetFile + targetSuffix),
-          );
+      const targetPath = PptPaths.resolveTarget(partDir, targetFile);
 
-          await XmlHelper.appendImageExtensionToContentType(
-            this.archive,
-            target.filenameExt,
+      if (
+        this.archive.fileExists(targetPath) ||
+        pendingFiles.includes(targetPath) ||
+        !sourceArchive.fileExists(targetPath)
+      ) {
+        continue;
+      }
+
+      const id = xmlTarget.getAttribute('Id');
+
+      if (ELEMENT_RELATIONSHIPS.includes(type)) {
+        referencedIds = referencedIds ?? (await this.getReferencedIds(part));
+        if (!referencedIds.has(id)) {
+          continue;
+        }
+      }
+
+      const missing = `${part}: the target of ${id} (${type}), ${targetPath}, was not copied from the source`;
+
+      const directory = targetPath.slice(0, targetPath.lastIndexOf('/') + 1);
+      const filename = targetPath.slice(directory.length);
+      const hasRelatedParts = sourceArchive.fileExists(
+        `${directory}_rels/${filename}.rels`,
+      );
+
+      if (!assert || hasRelatedParts) {
+        if (check || assert) {
+          log.warn(
+            missing +
+              (hasRelatedParts
+                ? '; it has related parts of its own and cannot be copied by assertRelatedContents.'
+                : '; set assertRelatedContents: true to copy it.'),
           );
+        }
+        continue;
+      }
+
+      const dot = filename.lastIndexOf('.');
+      const suffix = '-' + randomBytes(5).toString('hex');
+      const copiedFilename =
+        dot > 0
+          ? filename.slice(0, dot) + suffix + filename.slice(dot)
+          : filename + suffix;
+
+      await FileHelper.zipCopy(
+        sourceArchive,
+        targetPath,
+        this.archive,
+        directory + copiedFilename,
+      );
+      xmlTarget.setAttribute(
+        'Target',
+        XmlHelper.sanitizeAttr(
+          targetFile.slice(0, targetFile.lastIndexOf('/') + 1) + copiedFilename,
+        ),
+      );
+      await this.copyContentType(
+        sourceArchive,
+        targetPath,
+        directory + copiedFilename,
+      );
+
+      if (check) {
+        log.warn(`${missing}; copied as ${directory + copiedFilename}.`);
+      }
+    }
+  }
+
+  /**
+   * The relationship ids the elements of a part refer to (`r:id`,
+   * `r:embed`, `r:link`, …).
+   */
+  private async getReferencedIds(part: string): Promise<Set<string>> {
+    const ids = new Set<string>();
+    const xml = await XmlHelper.getXmlFromArchive(this.archive, part);
+    const elements = xml.getElementsByTagName('*');
+
+    for (let i = 0; i < elements.length; i++) {
+      const attributes = elements[i].attributes;
+      for (let j = 0; j < attributes.length; j++) {
+        const attribute = attributes.item(j);
+        if (
+          attribute.namespaceURI === RELATIONSHIPS_NAMESPACE ||
+          attribute.name.startsWith('r:')
+        ) {
+          ids.add(attribute.value);
         }
       }
     }
+
+    return ids;
+  }
+
+  /**
+   * Registers `targetPath` in the content types of this archive, with the
+   * content type `sourcePath` has in the source archive.
+   */
+  private async copyContentType(
+    sourceArchive: IArchive,
+    sourcePath: string,
+    targetPath: string,
+  ): Promise<void> {
+    const extension = last(sourcePath.split('.')).toLowerCase();
+    const sourceTypes = await XmlHelper.getXmlFromArchive(
+      sourceArchive,
+      PptPaths.contentTypes,
+    );
+    const find = (
+      xml: XmlDocument,
+      tag: string,
+      attribute: string,
+      value: string,
+    ) =>
+      Array.from(xml.getElementsByTagName(tag)).find(
+        (element) => element.getAttribute(attribute).toLowerCase() === value,
+      );
+
+    const override = find(
+      sourceTypes,
+      'Override',
+      'PartName',
+      PptPaths.partName(sourcePath).toLowerCase(),
+    );
+    const sourceDefault = find(sourceTypes, 'Default', 'Extension', extension);
+    if (!override && !sourceDefault) {
+      return;
+    }
+
+    const targetTypes = await XmlHelper.getXmlFromArchive(
+      this.archive,
+      PptPaths.contentTypes,
+    );
+    const targetDefault = find(targetTypes, 'Default', 'Extension', extension);
+    const contentType = (override || sourceDefault).getAttribute('ContentType');
+
+    if (targetDefault?.getAttribute('ContentType') === contentType) {
+      return;
+    }
+
+    // An Override is required where the extension is already taken by
+    // another content type (.xml, .bin); otherwise a Default will do.
+    const entry = targetTypes.createElement(
+      targetDefault ? 'Override' : 'Default',
+    );
+    if (targetDefault) {
+      entry.setAttribute('PartName', PptPaths.partName(targetPath));
+    } else {
+      entry.setAttribute('Extension', extension);
+    }
+    entry.setAttribute('ContentType', contentType);
+    targetTypes.documentElement.appendChild(entry);
+
+    XmlHelper.writeXmlToArchive(
+      this.archive,
+      PptPaths.contentTypes,
+      targetTypes,
+    );
   }
 
   /**

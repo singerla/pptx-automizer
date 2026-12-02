@@ -115,10 +115,14 @@ Consequences for agents:
   `getAllOnSlide()` finds it and copies the target (see
   `RelatedContentCopier`). Teaching a lookup to *skip* a relationship is
   only half a fix unless something else copies its target — or the target
-  is external. Test with **default options**: `showIntegrityInfo: true`
-  copies missing related content as a side effect and hides the gap, while
-  the tier-1 invariants report it as a relationship that "resolves to
-  missing part".
+  is external. Test with **default options**: `assertRelatedContents: true`
+  (and, for compatibility, `showIntegrityInfo: true` alone) copies leftover
+  parts and hides the gap, while the tier-1 invariants report it as a
+  relationship that "resolves to missing part". That safety net
+  (`XmlRelationshipHelper.assertRelatedContent`) runs per slide, before the
+  run is finished: it must not treat a target as missing that is written
+  later (an internal link to a slide, a `loadMedia()` file) or that is a
+  leftover relationship of a copied chart.
 - **An added element brings every relationship it refers to.** The detector
   registry picks one shape class per element by its first matching tag, but
   an element can refer to several kinds of parts: a text box with a
