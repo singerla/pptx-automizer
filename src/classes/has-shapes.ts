@@ -148,8 +148,6 @@ export default class HasShapes {
    */
   unsupportedTags = [
     'p:custDataLst',
-    // exclude bullet images
-    'a:buBlip',
     // 'p:oleObj',
     // 'mc:AlternateContent',
     // 'a14:imgProps',

@@ -1,4 +1,6 @@
 import { FileHelper } from '../helper/file-helper';
+import { HyperlinkProcessor } from '../helper/hyperlink-processor';
+import { log } from '../helper/logger';
 import { PptPaths } from '../helper/ppt-paths';
 import { XmlHelper } from '../helper/xml-helper';
 import { XmlRelationshipHelper } from '../helper/xml-relationship-helper';
@@ -130,6 +132,17 @@ export class Image extends Shape implements IImage, IShapeAction {
     await this.applyImageCallbacks();
 
     await this.appendToSlideTree();
+
+    // A picture can be a link (a:hlinkClick in p:cNvPr): its hyperlink
+    // relation is not on the target slide yet.
+    await HyperlinkProcessor.copyMultipleHyperlinks(
+      this.targetElement,
+      this.sourceArchive,
+      this.sourceSlideNumber,
+      this.targetArchive,
+      this.targetSlideRelFile,
+      this.sourceElement,
+    );
 
     return this;
   }
@@ -355,6 +368,68 @@ export class Image extends Shape implements IImage, IShapeAction {
    * picture (TargetMode="External") has no media file to copy; its
    * relationship is copied with the slide as it is.
    */
+  /**
+   * Copies the images a shape of another class refers to: media files,
+   * content types and relations on the target slide, and points the shape's
+   * `r:embed` attributes at the new relations.
+   *
+   * A shape can be filled with an image (`a:blipFill` inside `p:spPr`), use
+   * one as a bullet (`a:buBlip`), and a group shape can contain any number of
+   * pictures. None of these are `p:pic` elements, so the element is imported
+   * by another shape class and its images would be missing on the target
+   * slide.
+   */
+  static async copyRelationshipsOf(
+    shape: Shape,
+    targetTemplate: RootPresTemplate,
+    targetSlideNumber: number,
+  ): Promise<void> {
+    if (!shape.targetElement) return;
+
+    const blips = [
+      ...Array.from(shape.targetElement.getElementsByTagName('a:blip')),
+      // An svg blip is nested inside the a:blip holding its png fallback and
+      // requires a relation of its own.
+      ...Array.from(shape.targetElement.getElementsByTagName('asvg:svgBlip')),
+    ].filter((blip) => blip.getAttribute('r:embed'));
+
+    if (!blips.length) return;
+
+    const sourceImages = await Image.getAllOnSlide(
+      shape.sourceArchive,
+      PptPaths.slideRels(shape.sourceSlideNumber),
+    );
+
+    for (const blip of blips) {
+      const sourceRid = blip.getAttribute('r:embed');
+      const target = sourceImages.find((image) => image.rId === sourceRid);
+
+      if (!target) {
+        log.warn(
+          `Can't find image relation ${sourceRid} of ${shape.name} on slide ${shape.sourceSlideNumber}`,
+        );
+        continue;
+      }
+
+      const image = new Image(
+        {
+          mode: 'append',
+          target,
+          sourceArchive: shape.sourceArchive,
+          sourceSlideNumber: shape.sourceSlideNumber,
+          type: ElementType.Image,
+        },
+        shape.targetType,
+      );
+
+      // Copies the media file, registers its content type and appends a
+      // relation to the target slide rels.
+      await image.prepare(targetTemplate, targetSlideNumber);
+
+      blip.setAttribute('r:embed', image.createdRid);
+    }
+  }
+
   static async getAllOnSlide(
     archive: IArchive,
     relsPath: string,

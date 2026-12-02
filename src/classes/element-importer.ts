@@ -127,6 +127,9 @@ export class ElementImporter {
    */
   private createShape(info: ImportedElement): IShapeAction | undefined {
     const targetType = this.host.targetType;
+    // An element added from another template is read from that template,
+    // not from the one the slide comes from.
+    const sourceArchive = info.sourceArchive ?? this.host.sourceArchive;
 
     switch (info.type) {
       case ElementType.Chart:
@@ -138,7 +141,7 @@ export class ElementImporter {
       case ElementType.Diagram:
         return new Diagram(info, targetType);
       case ElementType.OLEObject:
-        return new OLEObject(info, targetType, this.host.sourceArchive);
+        return new OLEObject(info, targetType, sourceArchive);
       case ElementType.Hyperlink:
         if (!info.target) {
           return undefined;
@@ -146,7 +149,7 @@ export class ElementImporter {
         return new Hyperlink(
           info,
           targetType,
-          this.host.sourceArchive,
+          sourceArchive,
           info.target.isExternal ? 'external' : 'internal',
           info.target.file,
         );

@@ -119,6 +119,16 @@ Consequences for agents:
   copies missing related content as a side effect and hides the gap, while
   the tier-1 invariants report it as a relationship that "resolves to
   missing part".
+- **An added element brings every relationship it refers to.** The detector
+  registry picks one shape class per element by its first matching tag, but
+  an element can refer to several kinds of parts: a text box with a
+  hyperlink can have a picture fill or picture bullets, a picture can be a
+  link. A shape class's `append()` therefore also copies the nested images
+  (`Image.copyRelationshipsOf`) and hyperlinks
+  (`HyperlinkProcessor.copyMultipleHyperlinks`), from the template the
+  *element* comes from (`info.sourceArchive`), which is not necessarily the
+  slide's. Removing a tag from the copy (`unsupportedTags`) is not a
+  substitute: it silently changes the user's slide.
 - **Relationship IDs**: newly created rels get an `rId<max+1>-created` suffix
   (`xml-helper.ts:getNextRelId`). Don't "fix" this casually; cleanup logic depends on it.
 - **No module-level state** (ROADMAP Phase 3): the `ContentTracker` instance is

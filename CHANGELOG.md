@@ -201,6 +201,17 @@ semver, with the pre-1.0 convention that **breaking changes bump the minor**.
   like other embedded objects, keeps the `package` relationship type and
   gets its content type; `.xlsm`, `.xlsb`, `.docm` and `.pptm` keep their
   extension as well.
+- Picture bullets are no longer removed from imported slides, layouts and
+  masters (#231). `a:buBlip` had been on the list of unsupported tags since
+  0.8.0: every paragraph with a picture bullet lost the bullet, and, where
+  the bullet was its only paragraph property child, its margin, indent and
+  level as well. The bullet image is copied with its slide, layout or master
+  like any other image.
+- `addElement()` copies the images of a shape that has exactly one
+  hyperlink (a picture fill, picture bullets), and the hyperlink of a
+  picture that is a link. Both were imported by a shape class that only
+  handled one of the two relationships, so the added element referred to a
+  relationship id that does not exist on the target slide.
 
 ## [0.9.4] — 2026-09-28
 

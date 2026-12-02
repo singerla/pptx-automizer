@@ -1,6 +1,7 @@
 import { XmlHelper } from '../helper/xml-helper';
 import { XmlRelationshipHelper } from '../helper/xml-relationship-helper';
 import { Shape } from '../classes/shape';
+import { Image } from './image';
 import {
   ImportedElement,
   ShapeModificationCallback,
@@ -73,6 +74,9 @@ export class Hyperlink extends Shape implements IShapeAction {
       this.hyperlinkTarget,
       this.hyperlinkType === 'internal',
     )(this.targetElement, slideRelXml);
+
+    // A shape with a hyperlink can have a picture fill or picture bullets.
+    await Image.copyRelationshipsOf(this, targetTemplate, targetSlideNumber);
 
     return this;
   }
