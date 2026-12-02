@@ -114,16 +114,26 @@ export type AutomizerParams = {
    */
   autoImportSlideMasters?: boolean;
   /**
-   * In case you encounter weird pptx messages on opening a created presentation,
-   * you can turn this to true. It will log a message on missing related contents
-   * and help you to locate where it is. Use this along with "assertRelatedContents"
-   * to auto-fix broken relations.
+   * In case PowerPoint offers to repair a created presentation, you can turn
+   * this to true. It logs a warning for each related part of an added slide
+   * or master that was left behind in the source template, with the part
+   * that refers to it.
+   *
+   * For compatibility, this also copies those parts (see
+   * "assertRelatedContents") unless `assertRelatedContents: false` is set.
+   * Set `assertRelatedContents` explicitly; the implied copy will be removed
+   * in a future minor version.
    */
   showIntegrityInfo?: boolean;
   /**
-   * Pptx-automizer can try to add any missing related content that could not be
-   * handled properly by "addElement" or "addMaster" or one of their subroutines.
-   * This probably fixes corrupted pptx files.
+   * Copy related parts of an added slide or master that no shape class has
+   * copied (a 3D model, an ink part, …), so that the output has no
+   * relationship to a missing part. The part is copied under a new name with
+   * the content type it has in the source template.
+   *
+   * This is a safety net for content pptx-automizer does not know: a part
+   * with related parts of its own (e.g. an ActiveX control) cannot be copied
+   * this way and is only reported.
    */
   assertRelatedContents?: boolean;
   /**

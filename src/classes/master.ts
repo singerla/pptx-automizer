@@ -84,9 +84,7 @@ export class Master extends HasShapes implements IMaster {
     await this.applyModifications();
     await this.applyRelModifications();
 
-    const info = this.targetTemplate.automizer.params.showIntegrityInfo;
-    const assert = this.targetTemplate.automizer.params.showIntegrityInfo;
-    await this.checkIntegrity(info, assert);
+    await this.checkIntegrity();
 
     await this.cleanSlide(this.targetPath);
 

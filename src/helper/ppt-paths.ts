@@ -1,3 +1,4 @@
+import slugify from 'slugify';
 import { ShapeTargetType } from '../types/types';
 
 /**
@@ -95,6 +96,34 @@ export class PptPaths {
 
   static media(filename: string): string {
     return `ppt/media/${filename}`;
+  }
+
+  /**
+   * The part a file loaded by `loadMedia()` / `loadMediaBuffer()` is written
+   * to at the end of a run.
+   */
+  static loadedMedia(file: { file: string; prefix?: string }): string {
+    return PptPaths.media(slugify((file.prefix || '') + file.file));
+  }
+
+  /**
+   * Resolves the `Target` of a relationship of a part in `partDir`
+   * (`ppt/slides/`) to a path in the archive: `../media/image1.png`,
+   * `slide2.xml` and the absolute `/ppt/media/image1.png` are all valid.
+   */
+  static resolveTarget(partDir: string, target: string): string {
+    if (target.startsWith('/')) {
+      return target.slice(1);
+    }
+    const segments: string[] = [];
+    for (const segment of (partDir + target).split('/')) {
+      if (segment === '..') {
+        segments.pop();
+      } else if (segment !== '.' && segment !== '') {
+        segments.push(segment);
+      }
+    }
+    return segments.join('/');
   }
 
   /**
